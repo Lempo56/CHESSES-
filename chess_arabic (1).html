@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>شطرنج | CHESSES</title>
+<style>
+:root{color-scheme:dark;--bg:#171b20;--panel:#242b33;--text:#f4f2ea;--gold:#e4bd65;--light:#e8dfc8;--dark:#65836d;--accent:#e4bd65}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(circle at 50% 0,#34434a,#171b20 60%);color:var(--text);font-family:system-ui,"Segoe UI",sans-serif;text-align:center;padding:18px 10px}
+h1{margin:4px 0;color:var(--gold);font-size:clamp(25px,5vw,38px)}.sub{margin:0 0 14px;color:#c4c9c9}
+.wrap{width:min(96vw,650px);margin:auto}.panel{background:#242b33eF;border:1px solid #ffffff18;border-radius:18px;padding:12px;box-shadow:0 14px 40px #0006}
+.status{font-weight:700;min-height:28px;margin:3px 0 10px;color:#f5d88e}
+.board{direction:ltr;display:grid;grid-template-columns:repeat(8,1fr);width:min(92vw, min(62vh,560px));aspect-ratio:1;margin:0 auto;border:5px solid #3d3024;border-radius:8px;overflow:hidden;box-shadow:0 12px 30px #0008;touch-action:manipulation}
+.sq{border:0;border-radius:0;position:relative;display:grid;place-items:center;padding:0;min-width:0;min-height:0;font-size:clamp(26px,8vw,58px);line-height:1;cursor:pointer;color:#111}
+.sq.light{background:var(--light)}.sq.dark{background:var(--dark)}
+.sq.selected{box-shadow:inset 0 0 0 5px #f3c84f}.sq.last{background-image:linear-gradient(#f4d35e66,#f4d35e66)}
+.sq.check{background:#d45b52!important}
+.sq.legal:after{content:"";position:absolute;width:25%;height:25%;border-radius:50%;background:#14251c77}
+.sq.capture:after{content:"";position:absolute;inset:4px;border:4px solid #18302499;border-radius:50%}
+.piece{z-index:1;filter:drop-shadow(0 2px 1px #0005);user-select:none}
+.controls{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin:12px auto 4px}
+button,select{font:inherit;border:0;border-radius:10px;padding:10px 14px;background:#39434b;color:white;cursor:pointer}
+button.primary{background:var(--gold);color:#211a0d;font-weight:800}button:active{transform:scale(.97)}
+.info{display:flex;justify-content:space-between;gap:8px;align-items:center;margin:8px auto 0;color:#cdd3d1;font-size:14px}
+.captured{min-height:28px;color:#ddd;font-size:22px;letter-spacing:2px}
+.note{font-size:12px;color:#9fa9a7;margin:10px 0 0}
+@media(max-width:420px){body{padding:12px 4px}.panel{padding:8px}.board{border-width:3px}.controls button{padding:10px 11px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>♟ الشطرنج</h1><p class="sub">لعبة شطرنج كاملة بين لاعبين على نفس الجهاز</p>
+<div class="panel">
+<div class="status" id="status">جاري تجهيز رقعة الشطرنج...</div>
+<div class="info"><span id="turn">الدور: الأبيض</span><span id="count">النقلة: 1</span></div>
+<div class="captured" id="captured"></div>
+<div class="board" id="board" aria-label="رقعة الشطرنج"></div>
+<div class="controls">
+<button class="primary" id="new">لعبة جديدة</button>
+<button id="undo">تراجع</button>
+<button id="flip">قلب الرقعة</button>
+<button id="hint">إظهار النقلات</button>
+</div>
+<div class="note">اضغط على قطعة ثم اختر المربع الذي تريد نقلها إليه. التبييت، الأخذ بالتجاوز، والترقية مدعومة.</div>
+</div>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+<script>
+(() => {
+ const boardEl=document.getElementById('board'), statusEl=document.getElementById('status');
+ const turnEl=document.getElementById('turn'), countEl=document.getElementById('count'), capturedEl=document.getElementById('captured');
+ if(!window.Chess){statusEl.textContent='تعذر تحميل محرك الشطرنج. تأكد من اتصال الإنترنت ثم أعد فتح اللعبة.';return;}
+ let game=new Chess(), selected=null, legal=[], flipped=false, showHints=true, last=null;
+ const symbols={wk:'♔',wq:'♕',wr:'♖',wb:'♗',wn:'♘',wp:'♙',bk:'♚',bq:'♛',br:'♜',bb:'♝',bn:'♞',bp:'♟'};
+ const files=['a','b','c','d','e','f','g','h'];
+ function render(){
+   boardEl.innerHTML='';
+   const squares=[];
+   for(let r=0;r<8;r++)for(let c=0;c<8;c++)squares.push({r,c});
+   if(flipped)squares.reverse();
+   const checkKing=game.in_check()?findKing(game.turn()):null;
+   squares.forEach(({r,c})=>{
+     const file=flipped?7-c:c, rank=flipped?r+1:8-r, sq=files[file]+rank;
+     const p=game.get(sq), el=document.createElement('button');
+     el.className='sq '+(((r+c)%2===0)?'light':'dark');
+     if(selected===sq)el.classList.add('selected');
+     if(last&&(last.from===sq||last.to===sq))el.classList.add('last');
+     if(checkKing===sq)el.classList.add('check');
+     const move=legal.find(m=>m.to===sq);
+     if(move&&showHints)el.classList.add(p?'capture':'legal');
+     if(p){const span=document.createElement('span');span.className='piece';span.textContent=symbols[p.color+p.type];span.style.color=p.color==='w'?'#fffdf0':'#17191d';span.style.textShadow=p.color==='w'?'0 1px 2px #403a2e,1px 1px 1px #403a2e':'0 1px 2px #fff8';el.appendChild(span);}
+     el.addEventListener('click',()=>tap(sq));
+     boardEl.appendChild(el);
+   });
+   turnEl.textContent='الدور: '+(game.turn()==='w'?'الأبيض':'الأسود');
+   countEl.textContent='النقلة: '+(Math.floor(game.history().length/2)+1);
+   const hist=game.history({verbose:true}), taken=[];
+   hist.forEach(m=>{if(m.captured)taken.push((m.color==='w'?'b':'w')+m.captured)});
+   capturedEl.textContent='الأسر: '+(taken.length?taken.map(x=>symbols[x]).join(' '):'لا يوجد');
+   if(game.in_checkmate())statusEl.textContent='كش مات! '+(game.turn()==='w'?'الأسود':'الأبيض')+' يفوز.';
+   else if(game.in_stalemate())statusEl.textContent='تعادل بسبب الجمود.';
+   else if(game.in_draw())statusEl.textContent='انتهت اللعبة بالتعادل.';
+   else statusEl.textContent=game.in_check()?'كش! دافع عن الملك.':'اختر قطعة لتحريكها.';
+ }
+ function findKing(color){for(const f of files)for(let r=1;r<=8;r++){let s=f+r,p=game.get(s);if(p&&p.type==='k'&&p.color===color)return s;}return null;}
+ function tap(sq){
+   if(game.game_over())return;
+   const p=game.get(sq);
+   if(selected){
+     const chosen=legal.find(m=>m.to===sq);
+     if(chosen){
+       let promotion='q';
+       if(chosen.flags.includes('p')){
+         const answer=prompt('ترقية البيدق إلى: q وزير، r قلعة، b فيل، n حصان','q');
+         promotion=({'q':'q','r':'r','b':'b','n':'n'}[(answer||'q').toLowerCase()]||'q');
+       }
+       const move=game.move({from:selected,to:sq,promotion});
+       if(move)last=move;
+       selected=null;legal=[];render();return;
+     }
+   }
+   if(p&&p.color===game.turn()){
+     selected=sq;legal=game.moves({square:sq,verbose:true});
+   }else{selected=null;legal=[];}
+   render();
+ }
+ document.getElementById('new').onclick=()=>{game.reset();selected=null;legal=[];last=null;render();};
+ document.getElementById('undo').onclick=()=>{if(game.undo()){last=game.history({verbose:true}).slice(-1)[0]||null;selected=null;legal=[];render();}};
+ document.getElementById('flip').onclick=()=>{flipped=!flipped;render();};
+ document.getElementById('hint').onclick=e=>{showHints=!showHints;e.currentTarget.textContent=showHints?'إخفاء النقلات':'إظهار النقلات';render();};
+ render();
+})();
+</script>
+</body></html>
